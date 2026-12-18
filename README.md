@@ -16,8 +16,8 @@ and
 make bench
 ```
 
-Note: it may take a few minutes for ISAKit to built the initial simulator from
+Note: it may take a few minutes for ISAKit to build the initial simulator from
 the ISA specification.
 
 On a Ryzen 9 7950X, CoreMark reports `892` Iterations/second when using the
-simulator build from the AArch64 specification.
+simulator built from the AArch64 specification.
