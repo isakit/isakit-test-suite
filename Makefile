@@ -1,12 +1,18 @@
 # Runs a curated subset of the llvm-test-suite and the CoreMark benchmark as
 # static Linux executables on an ISAKit user-mode simulator.
 #
-#   make check    Builds and runs the llvm-test-suite subset.
-#   make bench    Builds and runs CoreMark.
+#   make check          Builds and runs the llvm-test-suite subset.
+#   make check-matrix   Runs make check once for each -march in MARCHES.
+#   make bench          Builds and runs CoreMark.
 #
 # ARCH selects the guest, aarch64 (the default) or riscv64. SIM selects the
 # simulator. When SIM keeps its default, the simulator is generated with
 # ISAKIT from the specification of ARCH in its sysroot and built under BUILD.
+#
+# MARCH selects the -march of the test programs, and the default of the
+# compiler when it is empty. Each MARCH builds in its own directory. MARCHES
+# defaults to the baseline of ARCH and the extensions that its linux-user
+# simulator implements, so that the compiler uses their instructions.
 #
 # RISC-V executables are built with clang and the libraries of a GNU
 # riscv64-unknown-linux-gnu toolchain installed in RISCV64_TOOLCHAIN.
@@ -31,6 +37,14 @@ else
 $(error ARCH must be aarch64 or riscv64)
 endif
 
+MARCH ?=
+MARCHES_aarch64 = armv8-a armv8-a+crc+lse
+MARCHES_riscv64 = rv64gc \
+	rv64gc_zba_zbb_zbs_zicond_zcb_zfa_zfhmin_zicbom_zicboz_zicbop_zihintpause_zawrs
+MARCHES ?= $(MARCHES_$(ARCH))
+MARCH_FLAGS = $(if $(MARCH),-march=$(MARCH))
+MARCH_SUFFIX = $(if $(MARCH),-$(MARCH))
+
 # The per-test limit in seconds.
 TIMEOUT ?= 60
 
@@ -40,7 +54,7 @@ COREMARK_ITERATIONS ?= 0
 COREMARK_CFLAGS ?= -O2
 
 LTS = external/llvm-test-suite
-LTS_BUILD = $(BUILD)/llvm-test-suite
+LTS_BUILD = $(BUILD)/llvm-test-suite$(MARCH_SUFFIX)
 LTS_TESTS = SingleSource/UnitTests SingleSource/Regression \
 	    SingleSource/Benchmarks
 LTS_EXCLUDE := $(shell cat llvm-test-suite.exclude \
@@ -48,11 +62,11 @@ LTS_EXCLUDE := $(shell cat llvm-test-suite.exclude \
 		 grep -v '^\#' | grep . | paste -sd'|')
 
 COREMARK = external/coremark
-COREMARK_BUILD = $(BUILD)/coremark
+COREMARK_BUILD = $(BUILD)/coremark$(MARCH_SUFFIX)
 COREMARK_SRCS = $(addprefix $(COREMARK)/,core_list_join.c core_main.c \
 		core_matrix.c core_state.c core_util.c posix/core_portme.c)
 
-.PHONY: all check bench lts-build sim clean
+.PHONY: all check check-matrix bench lts-build sim clean
 
 all: check bench
 
@@ -70,6 +84,7 @@ lts-build: $(SIM)
 	  -DCMAKE_TOOLCHAIN_FILE=$(CURDIR)/cmake/$(ARCH)-linux-gnu.cmake \
 	  $(TOOLCHAIN_FLAGS) \
 	  -DCMAKE_PROJECT_test-suite_INCLUDE=$(CURDIR)/cmake/isakit.cmake \
+	  -DCMAKE_C_FLAGS="$(MARCH_FLAGS)" -DCMAKE_CXX_FLAGS="$(MARCH_FLAGS)" \
 	  -DTEST_SUITE_SUBDIRS=SingleSource \
 	  -DSMALL_PROBLEM_SIZE=ON \
 	  -DTEST_SUITE_USER_MODE_EMULATION=ON \
@@ -80,10 +95,18 @@ check: lts-build
 	$(LIT) -s -j$(JOBS) --timeout $(TIMEOUT) --filter-out '$(LTS_EXCLUDE)' \
 	  -o $(LTS_BUILD)/results.json $(addprefix $(LTS_BUILD)/,$(LTS_TESTS))
 
+# Runs every -march even when one fails, and fails when any does.
+check-matrix: $(SIM)
+	@status=0; for march in $(MARCHES); do \
+	  echo "== MARCH=$$march"; \
+	  $(MAKE) --no-print-directory check MARCH=$$march || status=1; \
+	done; exit $$status
+
 bench: $(SIM)
 	mkdir -p $(COREMARK_BUILD)
-	$(TARGET_CC) $(COREMARK_CFLAGS) -static -I$(COREMARK) \
-	  -I$(COREMARK)/posix -DFLAGS_STR='"$(COREMARK_CFLAGS) -static"' \
+	$(TARGET_CC) $(COREMARK_CFLAGS) $(MARCH_FLAGS) -static -I$(COREMARK) \
+	  -I$(COREMARK)/posix \
+	  -DFLAGS_STR='"$(COREMARK_CFLAGS) $(MARCH_FLAGS) -static"' \
 	  $(COREMARK_SRCS) -o $(COREMARK_BUILD)/coremark
 	$(SIM) $(COREMARK_BUILD)/coremark 0x0 0x0 0x66 $(COREMARK_ITERATIONS) \
 	  7 1 2000 | tee $(COREMARK_BUILD)/run.log
