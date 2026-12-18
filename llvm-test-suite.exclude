@@ -1,0 +1,23 @@
+# Tests that make check skips. Each line is a regular expression matched
+# against the lit test name.
+
+# The simulator does not support threads.
+SingleSource/UnitTests/C\+\+11/stdthreadbug\.test
+SingleSource/UnitTests/Threads/tls\.test
+
+# Function multiversioning needs the AArch64 compiler-rt builtins.
+SingleSource/UnitTests/AArch64/aarch64-acle-fmv-features\.test
+
+# Tests that run for more than 10 seconds on the simulator.
+SingleSource/UnitTests/Vectorizer/([a-z]+-)*(argmin-argmax-fp|early-exit|fmax-reduction|runtime-checks)\.test
+SingleSource/Benchmarks/Adobe-C\+\+/(functionobjects|loop_unroll)\.test
+SingleSource/Benchmarks/BenchmarkGame/(Large/fasta|fannkuch|n-body|nsieve-bits|partialsums|puzzle|recursive|spectral-norm)\.test
+SingleSource/Benchmarks/CoyoteBench/(almabench|huffbench)\.test
+SingleSource/Benchmarks/Linpack/linpack-pc\.test
+SingleSource/Benchmarks/Misc-C\+\+-EH/spirit\.test
+SingleSource/Benchmarks/Misc-C\+\+/(Large/ray|Large/sphereflake|oopack_v1p8|stepanov_container|stepanov_v1p2)\.test
+SingleSource/Benchmarks/Misc/(ReedSolomon|dt|evalloop|fbench|ffbench|flops(-[0-9])?|fp-convert|himenobmtxpa|mandel-2|matmul_f64_4x4|oourafft|perlin)\.test
+SingleSource/Benchmarks/Shootout-C\+\+/Shootout-C\+\+-(fibo|heapsort|matrix|methcall)\.test
+SingleSource/Benchmarks/Shootout/Shootout-(fib2|heapsort|lists|methcall|sieve)\.test
+SingleSource/Benchmarks/SmallPT/smallpt\.test
+SingleSource/Benchmarks/Stanford/FloatMM\.test

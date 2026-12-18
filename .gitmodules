@@ -1,0 +1,8 @@
+[submodule "external/llvm-test-suite"]
+	path = external/llvm-test-suite
+	url = https://github.com/llvm/llvm-test-suite
+	shallow = true
+[submodule "external/coremark"]
+	path = external/coremark
+	url = https://github.com/eembc/coremark
+	shallow = true
