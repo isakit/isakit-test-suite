@@ -1,18 +1,35 @@
 # Runs a curated subset of the llvm-test-suite and the CoreMark benchmark as
-# static AArch64 Linux executables on an ISAKit user-mode simulator.
+# static Linux executables on an ISAKit user-mode simulator.
 #
 #   make check    Builds and runs the llvm-test-suite subset.
 #   make bench    Builds and runs CoreMark.
 #
-# SIM selects the simulator. When SIM keeps its default, the simulator is
-# generated with ISAKIT and built under BUILD.
+# ARCH selects the guest, aarch64 (the default) or riscv64. SIM selects the
+# simulator. When SIM keeps its default, the simulator is generated with
+# ISAKIT from the specification of ARCH in its sysroot and built under BUILD.
+#
+# RISC-V executables are built with clang and the libraries of a GNU
+# riscv64-unknown-linux-gnu toolchain installed in RISCV64_TOOLCHAIN.
 
+ARCH ?= aarch64
 ISAKIT ?= isakit
-BUILD ?= build
+BUILD ?= build/$(ARCH)
 SIM ?= $(BUILD)/sim/isakit-user
 JOBS ?= $(shell nproc)
 LIT ?= lit
+RISCV64_TOOLCHAIN ?= /opt/gnu-riscv64-unknown-linux-gnu
+
+ifeq ($(ARCH),aarch64)
 TARGET_CC ?= clang --target=aarch64-linux-gnu
+TOOLCHAIN_FLAGS =
+else ifeq ($(ARCH),riscv64)
+TARGET_CC ?= clang --target=riscv64-unknown-linux-gnu \
+	     --gcc-toolchain=$(RISCV64_TOOLCHAIN) \
+	     --sysroot=$(RISCV64_TOOLCHAIN)/sysroot
+TOOLCHAIN_FLAGS = -DRISCV64_TOOLCHAIN=$(RISCV64_TOOLCHAIN)
+else
+$(error ARCH must be aarch64 or riscv64)
+endif
 
 # The per-test limit in seconds.
 TIMEOUT ?= 60
@@ -26,8 +43,9 @@ LTS = external/llvm-test-suite
 LTS_BUILD = $(BUILD)/llvm-test-suite
 LTS_TESTS = SingleSource/UnitTests SingleSource/Regression \
 	    SingleSource/Benchmarks
-LTS_EXCLUDE := $(shell grep -v '^\#' llvm-test-suite.exclude | grep . | \
-		 paste -sd'|')
+LTS_EXCLUDE := $(shell cat llvm-test-suite.exclude \
+		 $(wildcard llvm-test-suite-$(ARCH).exclude) | \
+		 grep -v '^\#' | grep . | paste -sd'|')
 
 COREMARK = external/coremark
 COREMARK_BUILD = $(BUILD)/coremark
@@ -41,15 +59,16 @@ all: check bench
 sim: $(SIM)
 
 $(BUILD)/sim/isakit-user:
-	$(ISAKIT) --target=aarch64 \
-	  --config=$$($(ISAKIT) --print-sysroot)/aarch64/configs/linux-user.yaml \
+	$(ISAKIT) --target=$(ARCH) \
+	  --config=$$($(ISAKIT) --print-sysroot)/$(ARCH)/configs/linux-user.yaml \
 	  --c-project=$(BUILD)/sim
 	$(MAKE) -C $(BUILD)/sim
 
 lts-build: $(SIM)
 	cmake -G Ninja -S $(LTS) -B $(LTS_BUILD) \
 	  -C $(LTS)/cmake/caches/O2.cmake \
-	  -DCMAKE_TOOLCHAIN_FILE=$(CURDIR)/cmake/aarch64-linux-gnu.cmake \
+	  -DCMAKE_TOOLCHAIN_FILE=$(CURDIR)/cmake/$(ARCH)-linux-gnu.cmake \
+	  $(TOOLCHAIN_FLAGS) \
 	  -DCMAKE_PROJECT_test-suite_INCLUDE=$(CURDIR)/cmake/isakit.cmake \
 	  -DTEST_SUITE_SUBDIRS=SingleSource \
 	  -DSMALL_PROBLEM_SIZE=ON \

@@ -8,6 +8,9 @@ SingleSource/UnitTests/Threads/tls\.test
 # Function multiversioning needs the AArch64 compiler-rt builtins.
 SingleSource/UnitTests/AArch64/aarch64-acle-fmv-features\.test
 
+# The libgcc of the RISC-V toolchain has no half-precision conversions.
+SingleSource/Regression/C/Regression-C-float16-smoke\.test
+
 # Tests that run for more than 10 seconds on the simulator.
 SingleSource/UnitTests/Vectorizer/([a-z]+-)*(argmin-argmax-fp|early-exit|fmax-reduction|runtime-checks)\.test
 SingleSource/Benchmarks/Adobe-C\+\+/(functionobjects|loop_unroll)\.test
