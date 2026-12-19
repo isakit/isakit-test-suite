@@ -38,7 +38,8 @@ $(error ARCH must be aarch64 or riscv64)
 endif
 
 MARCH ?=
-MARCHES_aarch64 = armv8-a armv8-a+crc+lse
+MARCHES_aarch64 = armv8-a armv8-a+crc+lse \
+	armv8.2-a+crypto+sha3+sm4+dotprod+i8mm+rcpc+flagm+rng
 MARCHES_riscv64 = rv64gc \
 	rv64gc_zba_zbb_zbs_zicond_zcb_zfa_zfhmin_zicbom_zicboz_zicbop_zihintpause_zawrs
 MARCHES ?= $(MARCHES_$(ARCH))
