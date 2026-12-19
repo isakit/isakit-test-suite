@@ -5,9 +5,10 @@
 #   make check-matrix   Runs make check once for each -march in MARCHES.
 #   make bench          Builds and runs CoreMark.
 #
-# ARCH selects the guest, aarch64 (the default) or riscv64. SIM selects the
-# simulator. When SIM keeps its default, the simulator is generated with
-# ISAKIT from the specification of ARCH in its sysroot and built under BUILD.
+# ARCH selects the guest, aarch64 (the default), riscv64, or x86_64. SIM
+# selects the simulator. When SIM keeps its default, the simulator is
+# generated with ISAKIT from the specification of ARCH in its sysroot and
+# built under BUILD.
 #
 # MARCH selects the -march of the test programs, and the default of the
 # compiler when it is empty. Each MARCH builds in its own directory. MARCHES
@@ -33,8 +34,11 @@ TARGET_CC ?= clang --target=riscv64-unknown-linux-gnu \
 	     --gcc-toolchain=$(RISCV64_TOOLCHAIN) \
 	     --sysroot=$(RISCV64_TOOLCHAIN)/sysroot
 TOOLCHAIN_FLAGS = -DRISCV64_TOOLCHAIN=$(RISCV64_TOOLCHAIN)
+else ifeq ($(ARCH),x86_64)
+TARGET_CC ?= clang --target=x86_64-linux-gnu
+TOOLCHAIN_FLAGS =
 else
-$(error ARCH must be aarch64 or riscv64)
+$(error ARCH must be aarch64, riscv64, or x86_64)
 endif
 
 MARCH ?=
@@ -42,6 +46,7 @@ MARCHES_aarch64 = armv8-a armv8-a+crc+lse \
 	armv8.2-a+crypto+sha3+sm4+dotprod+i8mm+rcpc+flagm+rng
 MARCHES_riscv64 = rv64gc \
 	rv64gc_zba_zbb_zbs_zicond_zcb_zfa_zfhmin_zicbom_zicboz_zicbop_zihintpause_zawrs
+MARCHES_x86_64 = x86-64
 MARCHES ?= $(MARCHES_$(ARCH))
 MARCH_FLAGS = $(if $(MARCH),-march=$(MARCH))
 MARCH_SUFFIX = $(if $(MARCH),-$(MARCH))

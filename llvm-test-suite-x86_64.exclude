@@ -1,0 +1,6 @@
+# Tests that make check skips for ARCH=x86_64, in addition to those of
+# llvm-test-suite.exclude.
+
+# Tests that run for about 50 seconds or more on the simulator.
+SingleSource/Regression/C/Regression-C-uint64_to_float\.test
+SingleSource/UnitTests/Vector/SSE/Vector-sse\.(expandfft|stepfft)\.test
