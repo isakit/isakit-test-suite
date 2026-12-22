@@ -1,0 +1,6 @@
+########## The line editor of the shell reads the start of its input as a reply of the terminal.
+/guest/monitor /guest/Image /guest/machine.dtb
+# The kernel discards the output that the serial port has not sent when the
+# shell exits.
+sleep 1
+exit

@@ -1,0 +1,15 @@
+// The virtual machine of monitor.c, which runs a few commands and powers off.
+/dts-v1/;
+/include/ "../machine.dts"
+
+/ {
+  model = "Virtual machine";
+
+  chosen {
+    bootargs = "console=ttyAMA0 rdinit=/bin/sh -- -c \"mount -t proc proc /proc; echo guest $(uname -sm); echo guest sum $(seq 1 2000 | awk '{ s += $1 * 1.5 } END { print s }'); sleep 1; echo guest timers $(grep -c arch_timer /proc/interrupts); poweroff -f\"";
+  };
+
+  memory@40000000 {
+    reg = <0x0 0x40000000 0x0 0x6000000>;
+  };
+};

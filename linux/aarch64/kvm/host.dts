@@ -1,0 +1,15 @@
+// The machine of the AArch64 system runtime of ISAKit with the processor of its
+// linux-system-el2.yaml configuration. HVC calls EL2, so the firmware serves
+// SMC, and the GIC has a maintenance interrupt.
+/dts-v1/;
+/include/ "../machine.dts"
+
+/ {
+  psci {
+    method = "smc";
+  };
+};
+
+&gic {
+  interrupts = <1 9 4>;
+};

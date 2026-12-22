@@ -1,0 +1,12 @@
+All CPU(s) started at EL2
+Hyp nVHE mode initialized successfully
+Run /init as init process
+Booting Linux on physical CPU
+Machine model: Virtual machine
+KVM: hypervisor services detected
+guest Linux aarch64
+guest sum 3001500
+guest timers 1
+reboot: Power down
+monitor: the virtual machine powered off
+reboot: Power down

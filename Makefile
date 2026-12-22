@@ -7,6 +7,9 @@
 #   make check-linux    Boots Linux on a system-mode simulator and checks the
 #                       commands that it runs.
 #   make linux          Boots Linux to a shell. Ctrl-A x ends the simulator.
+#   make check-kvm      Boots Linux at EL2 on a system-mode simulator, and a
+#                       second Linux in a virtual machine of the first, and
+#                       checks the commands that they run.
 #
 # ARCH selects the guest, aarch64 (the default), riscv64, or x86_64. SIM
 # selects the simulator. When SIM keeps its default, the simulator is
@@ -18,9 +21,10 @@
 # defaults to the baseline of ARCH and the extensions that its linux-user
 # simulator implements, so that the compiler uses their instructions.
 #
-# Linux boots with ARCH=aarch64 and ARCH=riscv64. SYSTEM_SIM selects its
-# simulator, which is generated like SIM by default. The kernel and its root file
-# system are downloaded to DOWNLOADS.
+# Linux boots with ARCH=aarch64 and ARCH=riscv64, and runs virtual machines with
+# ARCH=aarch64. SYSTEM_SIM and KVM_SIM select the simulators, which are generated
+# like SIM by default. The kernel and its root file system are downloaded to
+# DOWNLOADS.
 #
 # RISC-V executables are built with clang and the libraries of a GNU
 # riscv64-unknown-linux-gnu toolchain installed in RISCV64_TOOLCHAIN.
@@ -30,6 +34,7 @@ ISAKIT ?= isakit
 BUILD ?= build/$(ARCH)
 SIM ?= $(BUILD)/sim/isakit-user
 SYSTEM_SIM ?= $(BUILD)/system-sim/isakit-system
+KVM_SIM ?= $(BUILD)/kvm-sim/isakit-system
 DOWNLOADS ?= build/downloads
 JOBS ?= $(shell nproc)
 LIT ?= lit
@@ -98,8 +103,11 @@ LINUX_BOOT_riscv64 = -l 0x80200000:$(LINUX_BUILD)/Image \
 		     $(LINUX_FIRMWARE_riscv64)
 LINUX_BOOT = $(SYSTEM_SIM) -d $(LINUX_BUILD)/machine.dtb $(LINUX_BOOT_$(ARCH))
 
-.PHONY: all check check-matrix bench check-linux linux lts-build sim \
-	system-sim clean
+KVM = $(LINUX)/kvm
+KVM_BUILD = $(BUILD)/kvm
+
+.PHONY: all check check-matrix bench check-kvm check-linux linux lts-build \
+	sim system-sim clean
 
 all: check bench
 
@@ -172,6 +180,34 @@ check-linux: $(LINUX_FILES) $(SYSTEM_SIM)
 	timeout $(TIMEOUT) $(LINUX_BOOT) < $(LINUX)/commands.txt \
 	  > $(LINUX_BUILD)/run.log
 	linux/check.sh $(LINUX)/expected.txt < $(LINUX_BUILD)/run.log
+
+$(BUILD)/kvm-sim/isakit-system:
+	$(ISAKIT) --target=$(ARCH) \
+	  --config=$$($(ISAKIT) --print-sysroot)/$(ARCH)/configs/linux-system-el2.yaml \
+	  --c-project=$(BUILD)/kvm-sim --c-runtime=system
+	$(MAKE) -C $(BUILD)/kvm-sim CC="$(SYSTEM_SIM_CC)"
+
+$(KVM_BUILD)/monitor: $(KVM)/monitor.c
+	mkdir -p $(KVM_BUILD)
+	$(TARGET_CC) -O2 -Wall -Wextra -static $< -o $@
+
+$(KVM_BUILD)/Image: $(LINUX_BUILD)/Image $(KVM_BUILD)/monitor \
+		    $(wildcard $(KVM)/*.config $(KVM)/*.dts)
+	JOBS=$(JOBS) linux/build.sh $(ARCH) $(KVM_BUILD) $(DOWNLOADS) \
+	  $(LINUX_BUILD) $(KVM_BUILD)/monitor
+
+$(KVM_BUILD)/machine.dtb: $(KVM_BUILD)/Image
+	@test -f $@ || { rm -f $< && $(MAKE) $<; }
+
+ifeq ($(wildcard $(KVM)),)
+check-kvm:
+	$(error Linux runs virtual machines only with ARCH=aarch64)
+else
+check-kvm: $(KVM_BUILD)/Image $(KVM_BUILD)/machine.dtb $(KVM_SIM)
+	timeout $(TIMEOUT) $(KVM_SIM) -d $(KVM_BUILD)/machine.dtb \
+	  $(KVM_BUILD)/Image < $(KVM)/commands.txt > $(KVM_BUILD)/run.log
+	linux/check.sh $(KVM)/expected.txt < $(KVM_BUILD)/run.log
+endif
 
 clean:
 	rm -rf $(BUILD)

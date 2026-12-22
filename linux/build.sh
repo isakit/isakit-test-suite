@@ -3,21 +3,31 @@
 # file system, the device tree of the machine, and the OpenSBI firmware for
 # RISC-V.
 #
-# Usage: linux/build.sh ARCH OUT DOWNLOADS
+# Usage: linux/build.sh ARCH OUT DOWNLOADS [GUEST MONITOR]
 #
-# Writes Image, machine.dtb, and for riscv64, fw_jump.elf to OUT. The sources of
+# Writes Image, machine.dtb, and for riscv64, fw_jump.elf to OUT. With GUEST, an
+# earlier OUT, the kernel has KVM and its root file system has that kernel and
+# the program MONITOR, which runs it in a virtual machine. The sources of
 # Linux and the root file system are downloaded to DOWNLOADS, unless they are
 # there, and checked against the sums below. Needs clang, lld, and the LLVM
 # binary utilities with the target ARCH, flex, bison, bc, and xz. JOBS is the
 # number of processes, one for each processor by default.
 
 set -e
-GUEST=$1
+TARGET=$1
 mkdir -p "$2" "$3"
 OUT=$(cd "$2" && pwd)
 DOWNLOADS=$(cd "$3" && pwd)
+GUEST_IMAGE=${4:+$(realpath "$4/Image")}
+MONITOR=${5:+$(realpath "$5")}
 cd "$(dirname "$0")/.."
-CONFIG=linux/$GUEST
+CONFIG=linux/$TARGET
+MACHINE=$CONFIG/machine.dts
+CONFIGS=$CONFIG/kernel.config
+if [ -n "$GUEST_IMAGE" ]; then
+    MACHINE=$CONFIG/kvm/host.dts
+    CONFIGS="$CONFIGS $CONFIG/kvm/kernel.config"
+fi
 JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 # The variables of a calling make do not apply to the builds here.
 unset MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES ARCH
@@ -28,7 +38,7 @@ ALPINE_VERSION=3.25.1
 
 # The name of the architecture in the sources of Linux, and the sum of its root
 # file system.
-case $GUEST in
+case $TARGET in
 aarch64)
     KERNEL_ARCH=arm64
     ALPINE_SHA256=ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964
@@ -53,7 +63,7 @@ fetch() {
     mv "$file.partial" "$file"
 }
 
-if [ "$GUEST" = riscv64 ] && [ ! -f external/opensbi/Makefile ]; then
+if [ "$TARGET" = riscv64 ] && [ ! -f external/opensbi/Makefile ]; then
     echo "linux/build.sh: run git submodule update --init external/opensbi" >&2
     exit 1
 fi
@@ -67,10 +77,10 @@ if [ ! -d "$LINUX" ]; then
     mv "$DOWNLOADS/partial/linux-$LINUX_VERSION" "$LINUX"
     rmdir "$DOWNLOADS/partial"
 fi
-ALPINE=alpine-minirootfs-$ALPINE_VERSION-$GUEST.tar.gz
-fetch "https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION%.*}/releases/$GUEST/$ALPINE" "$ALPINE_SHA256"
+ALPINE=alpine-minirootfs-$ALPINE_VERSION-$TARGET.tar.gz
+fetch "https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION%.*}/releases/$TARGET/$ALPINE" "$ALPINE_SHA256"
 
-if [ "$GUEST" = riscv64 ]; then
+if [ "$TARGET" = riscv64 ]; then
     make -s -C external/opensbi -j"$JOBS" LLVM=1 PLATFORM=generic \
         O="$OUT/opensbi"
     cp "$OUT/opensbi/platform/generic/firmware/fw_jump.elf" "$OUT"
@@ -84,7 +94,7 @@ cat > "$OUT/nodes.txt" <<END
 dir /dev 0755 0 0
 nod /dev/console 0600 0 0 c 5 1
 END
-cat $CONFIG/kernel.config - > "$OUT/kernel.config" <<END
+cat $CONFIGS - > "$OUT/kernel.config" <<END
 CONFIG_INITRAMFS_SOURCE="$OUT/rootfs $OUT/nodes.txt"
 CONFIG_INITRAMFS_ROOT_UID=$(id -u)
 CONFIG_INITRAMFS_ROOT_GID=$(id -g)
@@ -96,9 +106,17 @@ kernel() {
 }
 mkdir -p "$OUT/linux"
 kernel allnoconfig
-kernel scripts_dtc Image
-"$OUT/linux/scripts/dtc/dtc" -I dts -O dtb -o "$OUT/machine.dtb" \
-    $CONFIG/machine.dts
+kernel scripts_dtc
+DTC=$OUT/linux/scripts/dtc/dtc
+"$DTC" -I dts -O dtb -o "$OUT/machine.dtb" $MACHINE
+if [ -n "$GUEST_IMAGE" ]; then
+    mkdir "$OUT/rootfs/guest"
+    cp "$GUEST_IMAGE" "$OUT/rootfs/guest/Image"
+    cp "$MONITOR" "$OUT/rootfs/guest/monitor"
+    "$DTC" -I dts -O dtb -o "$OUT/rootfs/guest/machine.dtb" \
+        $CONFIG/kvm/guest.dts
+fi
+kernel Image
 # The Makefile takes the outputs for complete when Image is new.
 cp "$OUT/linux/arch/$KERNEL_ARCH/boot/Image" "$OUT/Image.partial"
 mv "$OUT/Image.partial" "$OUT/Image"
