@@ -21,3 +21,14 @@ the ISA specification.
 
 On a Ryzen 9 7950X, CoreMark reports `892` Iterations/second when using the
 simulator built from the AArch64 specification.
+
+## Full-system Simulation
+
+ISAKit supports generating full-system simulators that can boot the Linux
+kernel.
+
+To run it:
+
+```
+make linux ARCH=riscv64
+```
