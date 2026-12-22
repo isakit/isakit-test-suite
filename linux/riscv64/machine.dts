@@ -1,0 +1,86 @@
+// The machine of the RISC-V system runtime of ISAKit, with the hart of its
+// linux-system.yaml configuration and the default size of the RAM.
+/dts-v1/;
+
+/ {
+  #address-cells = <2>;
+  #size-cells = <2>;
+  compatible = "isakit,riscv64-system";
+  model = "ISAKit RISC-V system";
+
+  chosen {
+    stdout-path = "/soc/serial@10000000:115200n8";
+    bootargs = "console=ttyS0 earlycon";
+  };
+
+  cpus {
+    #address-cells = <1>;
+    #size-cells = <0>;
+    timebase-frequency = <10000000>;
+
+    cpu@0 {
+      device_type = "cpu";
+      reg = <0>;
+      compatible = "riscv";
+      riscv,isa = "rv64imafdc_zicbom_zicbop_zicboz_zicntr_zicond_zicsr_zifencei_zihintntl_zihintpause_zimop_zawrs_zfa_zfhmin_zcb_zcmop_zba_zbb_zbs";
+      riscv,isa-base = "rv64i";
+      riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "zicbom",
+          "zicbop", "zicboz", "zicntr", "zicond", "zicsr", "zifencei",
+          "zihintntl", "zihintpause", "zimop", "zawrs", "zfa", "zfhmin", "zcb",
+          "zcmop", "zba", "zbb", "zbs";
+      riscv,cbom-block-size = <64>;
+      riscv,cbop-block-size = <64>;
+      riscv,cboz-block-size = <64>;
+      mmu-type = "riscv,sv39";
+
+      intc: interrupt-controller {
+        #interrupt-cells = <1>;
+        compatible = "riscv,cpu-intc";
+        interrupt-controller;
+      };
+    };
+  };
+
+  memory@80000000 {
+    device_type = "memory";
+    reg = <0x0 0x80000000 0x0 0x10000000>;
+  };
+
+  poweroff {
+    compatible = "syscon-poweroff";
+    regmap = <&finisher>;
+    offset = <0>;
+    value = <0x5555>;
+  };
+
+  reboot {
+    compatible = "syscon-reboot";
+    regmap = <&finisher>;
+    offset = <0>;
+    value = <0x7777>;
+  };
+
+  soc {
+    #address-cells = <2>;
+    #size-cells = <2>;
+    compatible = "simple-bus";
+    ranges;
+
+    finisher: test@100000 {
+      compatible = "sifive,test0", "syscon";
+      reg = <0x0 0x100000 0x0 0x1000>;
+    };
+
+    clint@2000000 {
+      compatible = "riscv,clint0";
+      reg = <0x0 0x2000000 0x0 0xc000>;
+      interrupts-extended = <&intc 3>, <&intc 7>;
+    };
+
+    serial@10000000 {
+      compatible = "ns16550a";
+      reg = <0x0 0x10000000 0x0 0x100>;
+      clock-frequency = <3686400>;
+    };
+  };
+};

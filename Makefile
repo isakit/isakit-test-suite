@@ -4,6 +4,9 @@
 #   make check          Builds and runs the llvm-test-suite subset.
 #   make check-matrix   Runs make check once for each -march in MARCHES.
 #   make bench          Builds and runs CoreMark.
+#   make check-linux    Boots Linux on a system-mode simulator and checks the
+#                       commands that it runs.
+#   make linux          Boots Linux to a shell. Ctrl-A x ends the simulator.
 #
 # ARCH selects the guest, aarch64 (the default), riscv64, or x86_64. SIM
 # selects the simulator. When SIM keeps its default, the simulator is
@@ -15,6 +18,10 @@
 # defaults to the baseline of ARCH and the extensions that its linux-user
 # simulator implements, so that the compiler uses their instructions.
 #
+# Linux boots only with ARCH=riscv64. SYSTEM_SIM selects its simulator, which
+# is generated like SIM by default. The kernel and its root file system are
+# downloaded to DOWNLOADS.
+#
 # RISC-V executables are built with clang and the libraries of a GNU
 # riscv64-unknown-linux-gnu toolchain installed in RISCV64_TOOLCHAIN.
 
@@ -22,6 +29,8 @@ ARCH ?= aarch64
 ISAKIT ?= isakit
 BUILD ?= build/$(ARCH)
 SIM ?= $(BUILD)/sim/isakit-user
+SYSTEM_SIM ?= $(BUILD)/system-sim/isakit-system
+DOWNLOADS ?= build/downloads
 JOBS ?= $(shell nproc)
 LIT ?= lit
 RISCV64_TOOLCHAIN ?= /opt/gnu-riscv64-unknown-linux-gnu
@@ -51,6 +60,13 @@ MARCHES ?= $(MARCHES_$(ARCH))
 MARCH_FLAGS = $(if $(MARCH),-march=$(MARCH))
 MARCH_SUFFIX = $(if $(MARCH),-$(MARCH))
 
+# Clang limits _BitInt to 128 bits on AArch64 hosts without the flag.
+ifneq ($(filter aarch64 arm64,$(shell uname -m)),)
+SYSTEM_SIM_CC ?= clang -Xclang -fexperimental-max-bitint-width=8388608
+else
+SYSTEM_SIM_CC ?= clang
+endif
+
 # The per-test limit in seconds.
 TIMEOUT ?= 60
 
@@ -72,7 +88,14 @@ COREMARK_BUILD = $(BUILD)/coremark$(MARCH_SUFFIX)
 COREMARK_SRCS = $(addprefix $(COREMARK)/,core_list_join.c core_main.c \
 		core_matrix.c core_state.c core_util.c posix/core_portme.c)
 
-.PHONY: all check check-matrix bench lts-build sim clean
+LINUX = linux/$(ARCH)
+LINUX_BUILD = $(BUILD)/linux
+LINUX_FILES = $(addprefix $(LINUX_BUILD)/,Image fw_jump.elf machine.dtb)
+LINUX_BOOT = $(SYSTEM_SIM) -d $(LINUX_BUILD)/machine.dtb \
+	     -l 0x80200000:$(LINUX_BUILD)/Image $(LINUX_BUILD)/fw_jump.elf
+
+.PHONY: all check check-matrix bench check-linux linux lts-build sim \
+	system-sim clean
 
 all: check bench
 
@@ -117,6 +140,34 @@ bench: $(SIM)
 	$(SIM) $(COREMARK_BUILD)/coremark 0x0 0x0 0x66 $(COREMARK_ITERATIONS) \
 	  7 1 2000 | tee $(COREMARK_BUILD)/run.log
 	grep -q 'Correct operation validated' $(COREMARK_BUILD)/run.log
+
+system-sim: $(SYSTEM_SIM)
+
+$(BUILD)/system-sim/isakit-system:
+	$(ISAKIT) --target=$(ARCH) \
+	  --config=$$($(ISAKIT) --print-sysroot)/$(ARCH)/configs/linux-system.yaml \
+	  --c-project=$(BUILD)/system-sim --c-runtime=system
+	$(MAKE) -C $(BUILD)/system-sim CC="$(SYSTEM_SIM_CC)"
+
+# linux/build.sh writes every file of the boot, and Image last.
+$(LINUX_BUILD)/Image: linux/build.sh $(wildcard $(LINUX)/*.config \
+		      $(LINUX)/*.dts $(LINUX)/init \
+		      .git/modules/external/opensbi/HEAD)
+ifneq ($(ARCH),riscv64)
+	$(error Linux boots only with ARCH=riscv64)
+endif
+	JOBS=$(JOBS) linux/build.sh $(LINUX_BUILD) $(DOWNLOADS)
+
+$(LINUX_BUILD)/fw_jump.elf $(LINUX_BUILD)/machine.dtb: $(LINUX_BUILD)/Image
+	@test -f $@ || { rm -f $< && $(MAKE) $<; }
+
+linux: $(LINUX_FILES) $(SYSTEM_SIM)
+	$(LINUX_BOOT)
+
+check-linux: $(LINUX_FILES) $(SYSTEM_SIM)
+	timeout $(TIMEOUT) $(LINUX_BOOT) < $(LINUX)/commands.txt \
+	  > $(LINUX_BUILD)/run.log
+	linux/check.sh $(LINUX)/expected.txt < $(LINUX_BUILD)/run.log
 
 clean:
 	rm -rf $(BUILD)

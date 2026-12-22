@@ -6,3 +6,7 @@
 	path = external/coremark
 	url = https://github.com/eembc/coremark
 	shallow = true
+[submodule "external/opensbi"]
+	path = external/opensbi
+	url = https://github.com/riscv-software-src/opensbi
+	shallow = true
