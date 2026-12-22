@@ -1,0 +1,11 @@
+########## The line editor of the shell reads the start of its input as a reply of the terminal.
+uname -sm
+echo "six times seven is $((6*7))"
+seq 1 2000 | awk '{ s += $1 * 1.5 } END { print "sum", s }'
+printf abc | sha256sum
+grep -c arch_timer /proc/interrupts
+time sleep 5
+# The kernel discards the output that the serial port has not sent when the
+# shell exits.
+sleep 1
+exit

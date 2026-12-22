@@ -1,0 +1,8 @@
+Linux version
+Run /init as init process
+Linux aarch64
+six times seven is 42
+sum 3001500
+ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+real	0m 5.0
+reboot: Power down

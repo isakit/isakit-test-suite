@@ -18,9 +18,9 @@
 # defaults to the baseline of ARCH and the extensions that its linux-user
 # simulator implements, so that the compiler uses their instructions.
 #
-# Linux boots only with ARCH=riscv64. SYSTEM_SIM selects its simulator, which
-# is generated like SIM by default. The kernel and its root file system are
-# downloaded to DOWNLOADS.
+# Linux boots with ARCH=aarch64 and ARCH=riscv64. SYSTEM_SIM selects its
+# simulator, which is generated like SIM by default. The kernel and its root file
+# system are downloaded to DOWNLOADS.
 #
 # RISC-V executables are built with clang and the libraries of a GNU
 # riscv64-unknown-linux-gnu toolchain installed in RISCV64_TOOLCHAIN.
@@ -90,9 +90,13 @@ COREMARK_SRCS = $(addprefix $(COREMARK)/,core_list_join.c core_main.c \
 
 LINUX = linux/$(ARCH)
 LINUX_BUILD = $(BUILD)/linux
-LINUX_FILES = $(addprefix $(LINUX_BUILD)/,Image fw_jump.elf machine.dtb)
-LINUX_BOOT = $(SYSTEM_SIM) -d $(LINUX_BUILD)/machine.dtb \
-	     -l 0x80200000:$(LINUX_BUILD)/Image $(LINUX_BUILD)/fw_jump.elf
+LINUX_FIRMWARE_riscv64 = $(LINUX_BUILD)/fw_jump.elf
+LINUX_FILES = $(LINUX_BUILD)/Image $(LINUX_BUILD)/machine.dtb \
+	      $(LINUX_FIRMWARE_$(ARCH))
+LINUX_BOOT_aarch64 = $(LINUX_BUILD)/Image
+LINUX_BOOT_riscv64 = -l 0x80200000:$(LINUX_BUILD)/Image \
+		     $(LINUX_FIRMWARE_riscv64)
+LINUX_BOOT = $(SYSTEM_SIM) -d $(LINUX_BUILD)/machine.dtb $(LINUX_BOOT_$(ARCH))
 
 .PHONY: all check check-matrix bench check-linux linux lts-build sim \
 	system-sim clean
@@ -151,12 +155,12 @@ $(BUILD)/system-sim/isakit-system:
 
 # linux/build.sh writes every file of the boot, and Image last.
 $(LINUX_BUILD)/Image: linux/build.sh $(wildcard $(LINUX)/*.config \
-		      $(LINUX)/*.dts $(LINUX)/init \
+		      $(LINUX)/*.dts linux/init \
 		      .git/modules/external/opensbi/HEAD)
-ifneq ($(ARCH),riscv64)
-	$(error Linux boots only with ARCH=riscv64)
+ifeq ($(wildcard $(LINUX)),)
+	$(error Linux boots only with ARCH=aarch64 and ARCH=riscv64)
 endif
-	JOBS=$(JOBS) linux/build.sh $(LINUX_BUILD) $(DOWNLOADS)
+	JOBS=$(JOBS) linux/build.sh $(ARCH) $(LINUX_BUILD) $(DOWNLOADS)
 
 $(LINUX_BUILD)/fw_jump.elf $(LINUX_BUILD)/machine.dtb: $(LINUX_BUILD)/Image
 	@test -f $@ || { rm -f $< && $(MAKE) $<; }

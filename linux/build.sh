@@ -1,22 +1,23 @@
 #!/bin/sh
-# Builds what a RISC-V system simulator boots: the OpenSBI firmware, a Linux
-# kernel with an Alpine Linux root file system, and the device tree of the
-# machine.
+# Builds what a system simulator boots: a Linux kernel with an Alpine Linux root
+# file system, the device tree of the machine, and the OpenSBI firmware for
+# RISC-V.
 #
-# Usage: linux/build.sh OUT DOWNLOADS
+# Usage: linux/build.sh ARCH OUT DOWNLOADS
 #
-# Writes fw_jump.elf, Image, and machine.dtb to OUT. The sources of Linux and
-# the root file system are downloaded to DOWNLOADS, unless they are there, and
-# checked against the sums below. Needs clang, lld, and the LLVM binary
-# utilities with the RISC-V target, flex, bison, bc, and xz. JOBS is the
+# Writes Image, machine.dtb, and for riscv64, fw_jump.elf to OUT. The sources of
+# Linux and the root file system are downloaded to DOWNLOADS, unless they are
+# there, and checked against the sums below. Needs clang, lld, and the LLVM
+# binary utilities with the target ARCH, flex, bison, bc, and xz. JOBS is the
 # number of processes, one for each processor by default.
 
 set -e
-mkdir -p "$1" "$2"
-OUT=$(cd "$1" && pwd)
-DOWNLOADS=$(cd "$2" && pwd)
+GUEST=$1
+mkdir -p "$2" "$3"
+OUT=$(cd "$2" && pwd)
+DOWNLOADS=$(cd "$3" && pwd)
 cd "$(dirname "$0")/.."
-CONFIG=linux/riscv64
+CONFIG=linux/$GUEST
 JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 # The variables of a calling make do not apply to the builds here.
 unset MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES ARCH
@@ -24,7 +25,23 @@ unset MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES ARCH
 LINUX_VERSION=6.18.70
 LINUX_SHA256=92226180b2aebb92a50e71842f84d94d032ac5bbca38adbb9fd975ddeba4c31c
 ALPINE_VERSION=3.25.1
-ALPINE_SHA256=a063c755016f21902d3fee36674737e9dffd2008b610eeefe59221512c93cd72
+
+# The name of the architecture in the sources of Linux, and the sum of its root
+# file system.
+case $GUEST in
+aarch64)
+    KERNEL_ARCH=arm64
+    ALPINE_SHA256=ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964
+    ;;
+riscv64)
+    KERNEL_ARCH=riscv
+    ALPINE_SHA256=a063c755016f21902d3fee36674737e9dffd2008b610eeefe59221512c93cd72
+    ;;
+*)
+    echo "linux/build.sh: ARCH must be aarch64 or riscv64" >&2
+    exit 1
+    ;;
+esac
 
 # Downloads a file and checks it, unless it is there. A file has its name only
 # once it is complete.
@@ -36,7 +53,7 @@ fetch() {
     mv "$file.partial" "$file"
 }
 
-if [ ! -f external/opensbi/Makefile ]; then
+if [ "$GUEST" = riscv64 ] && [ ! -f external/opensbi/Makefile ]; then
     echo "linux/build.sh: run git submodule update --init external/opensbi" >&2
     exit 1
 fi
@@ -50,16 +67,19 @@ if [ ! -d "$LINUX" ]; then
     mv "$DOWNLOADS/partial/linux-$LINUX_VERSION" "$LINUX"
     rmdir "$DOWNLOADS/partial"
 fi
-ALPINE=alpine-minirootfs-$ALPINE_VERSION-riscv64.tar.gz
-fetch "https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION%.*}/releases/riscv64/$ALPINE" "$ALPINE_SHA256"
+ALPINE=alpine-minirootfs-$ALPINE_VERSION-$GUEST.tar.gz
+fetch "https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION%.*}/releases/$GUEST/$ALPINE" "$ALPINE_SHA256"
 
-make -s -C external/opensbi -j"$JOBS" LLVM=1 PLATFORM=generic O="$OUT/opensbi"
-cp "$OUT/opensbi/platform/generic/firmware/fw_jump.elf" "$OUT"
+if [ "$GUEST" = riscv64 ]; then
+    make -s -C external/opensbi -j"$JOBS" LLVM=1 PLATFORM=generic \
+        O="$OUT/opensbi"
+    cp "$OUT/opensbi/platform/generic/firmware/fw_jump.elf" "$OUT"
+fi
 
 rm -rf "$OUT/rootfs"
 mkdir "$OUT/rootfs"
 tar xzf "$DOWNLOADS/$ALPINE" -C "$OUT/rootfs" --no-same-owner
-cp $CONFIG/init "$OUT/rootfs/init"
+cp linux/init "$OUT/rootfs/init"
 cat > "$OUT/nodes.txt" <<END
 dir /dev 0755 0 0
 nod /dev/console 0600 0 0 c 5 1
@@ -70,7 +90,7 @@ CONFIG_INITRAMFS_ROOT_UID=$(id -u)
 CONFIG_INITRAMFS_ROOT_GID=$(id -g)
 END
 kernel() {
-    make -s -C "$LINUX" -j"$JOBS" ARCH=riscv LLVM=1 O="$OUT/linux" \
+    make -s -C "$LINUX" -j"$JOBS" ARCH=$KERNEL_ARCH LLVM=1 O="$OUT/linux" \
         KBUILD_BUILD_USER=isakit KBUILD_BUILD_HOST=isakit \
         KCONFIG_ALLCONFIG="$OUT/kernel.config" "$@"
 }
@@ -80,5 +100,5 @@ kernel scripts_dtc Image
 "$OUT/linux/scripts/dtc/dtc" -I dts -O dtb -o "$OUT/machine.dtb" \
     $CONFIG/machine.dts
 # The Makefile takes the outputs for complete when Image is new.
-cp "$OUT/linux/arch/riscv/boot/Image" "$OUT/Image.partial"
+cp "$OUT/linux/arch/$KERNEL_ARCH/boot/Image" "$OUT/Image.partial"
 mv "$OUT/Image.partial" "$OUT/Image"
