@@ -5,13 +5,14 @@
 #
 # Usage: linux/build.sh ARCH OUT DOWNLOADS [GUEST MONITOR]
 #
-# Writes Image, machine.dtb, and for riscv64, fw_jump.elf to OUT. With GUEST, an
-# earlier OUT, the kernel has KVM and its root file system has that kernel and
-# the program MONITOR, which runs it in a virtual machine. The sources of
-# Linux and the root file system are downloaded to DOWNLOADS, unless they are
-# there, and checked against the sums below. Needs clang, lld, and the LLVM
-# binary utilities with the target ARCH, flex, bison, bc, and xz. JOBS is the
-# number of processes, one for each processor by default.
+# Writes Image, machine.dtb except for x86_64, and for riscv64, fw_jump.elf to
+# OUT. With GUEST, an earlier OUT, the kernel has KVM and its root file system has
+# that kernel and the program MONITOR, which runs it in a virtual machine. The
+# sources of Linux and the root file system are downloaded to DOWNLOADS, unless
+# they are there, and checked against the sums below. Needs clang, lld, and the
+# LLVM binary utilities with the target ARCH, flex, bison, bc, and xz, and for
+# x86_64 the development files of libelf. JOBS is the number of processes, one
+# for each processor by default.
 
 set -e
 TARGET=$1
@@ -36,8 +37,9 @@ LINUX_VERSION=6.18.70
 LINUX_SHA256=92226180b2aebb92a50e71842f84d94d032ac5bbca38adbb9fd975ddeba4c31c
 ALPINE_VERSION=3.25.1
 
-# The name of the architecture in the sources of Linux, and the sum of its root
-# file system.
+# The name of the architecture in the sources of Linux, the file of the kernel
+# that the simulator loads, and the sum of the root file system.
+KERNEL_IMAGE=Image
 case $TARGET in
 aarch64)
     KERNEL_ARCH=arm64
@@ -47,8 +49,13 @@ riscv64)
     KERNEL_ARCH=riscv
     ALPINE_SHA256=a063c755016f21902d3fee36674737e9dffd2008b610eeefe59221512c93cd72
     ;;
+x86_64)
+    KERNEL_ARCH=x86_64
+    KERNEL_IMAGE=vmlinux
+    ALPINE_SHA256=b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53
+    ;;
 *)
-    echo "linux/build.sh: ARCH must be aarch64 or riscv64" >&2
+    echo "linux/build.sh: ARCH must be aarch64, riscv64, or x86_64" >&2
     exit 1
     ;;
 esac
@@ -106,9 +113,11 @@ kernel() {
 }
 mkdir -p "$OUT/linux"
 kernel allnoconfig
-kernel scripts_dtc
-DTC=$OUT/linux/scripts/dtc/dtc
-"$DTC" -I dts -O dtb -o "$OUT/machine.dtb" $MACHINE
+if [ -f "$MACHINE" ]; then
+    kernel scripts_dtc
+    DTC=$OUT/linux/scripts/dtc/dtc
+    "$DTC" -I dts -O dtb -o "$OUT/machine.dtb" "$MACHINE"
+fi
 if [ -n "$GUEST_IMAGE" ]; then
     mkdir "$OUT/rootfs/guest"
     cp "$GUEST_IMAGE" "$OUT/rootfs/guest/Image"
@@ -116,7 +125,10 @@ if [ -n "$GUEST_IMAGE" ]; then
     "$DTC" -I dts -O dtb -o "$OUT/rootfs/guest/machine.dtb" \
         $CONFIG/kvm/guest.dts
 fi
-kernel Image
+kernel $KERNEL_IMAGE
+if [ $KERNEL_IMAGE = Image ]; then
+    KERNEL_IMAGE=arch/$KERNEL_ARCH/boot/Image
+fi
 # The Makefile takes the outputs for complete when Image is new.
-cp "$OUT/linux/arch/$KERNEL_ARCH/boot/Image" "$OUT/Image.partial"
+cp "$OUT/linux/$KERNEL_IMAGE" "$OUT/Image.partial"
 mv "$OUT/Image.partial" "$OUT/Image"
