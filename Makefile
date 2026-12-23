@@ -10,6 +10,8 @@
 #   make check-kvm      Boots Linux at EL2 on a system-mode simulator, and a
 #                       second Linux in a virtual machine of the first, and
 #                       checks the commands that they run.
+#   make check-firmware Boots Trusted Firmware-A at EL3 on a system-mode
+#                       simulator, which starts Linux, and checks both.
 #
 # ARCH selects the guest, aarch64 (the default), riscv64, or x86_64. SIM
 # selects the simulator. When SIM keeps its default, the simulator is
@@ -21,9 +23,10 @@
 # defaults to the baseline of ARCH and the extensions that its linux-user
 # simulator implements, so that the compiler uses their instructions.
 #
-# Linux boots with every ARCH, and runs virtual machines with ARCH=aarch64.
-# SYSTEM_SIM and KVM_SIM select the simulators, which are generated like SIM by
-# default. The kernel and its root file system are downloaded to DOWNLOADS.
+# Linux boots with every ARCH, and runs virtual machines and the firmware with
+# ARCH=aarch64. SYSTEM_SIM, KVM_SIM, and FIRMWARE_SIM select the simulators,
+# which are generated like SIM by default. The kernel and its root file system
+# are downloaded to DOWNLOADS.
 #
 # RISC-V executables are built with clang and the libraries of a GNU
 # riscv64-unknown-linux-gnu toolchain installed in RISCV64_TOOLCHAIN.
@@ -34,6 +37,7 @@ BUILD ?= build/$(ARCH)
 SIM ?= $(BUILD)/sim/isakit-user
 SYSTEM_SIM ?= $(BUILD)/system-sim/isakit-system
 KVM_SIM ?= $(BUILD)/kvm-sim/isakit-system
+FIRMWARE_SIM ?= $(BUILD)/firmware-sim/isakit-system
 DOWNLOADS ?= build/downloads
 JOBS ?= $(shell nproc)
 LIT ?= lit
@@ -107,8 +111,12 @@ LINUX_BOOT = $(SYSTEM_SIM) $(addprefix -d ,$(LINUX_TREE)) $(LINUX_BOOT_$(ARCH))
 KVM = $(LINUX)/kvm
 KVM_BUILD = $(BUILD)/kvm
 
-.PHONY: all check check-matrix bench check-kvm check-linux linux lts-build \
-	sim system-sim clean
+FIRMWARE = $(LINUX)/firmware
+FIRMWARE_BUILD = $(BUILD)/firmware
+BUILD_FIRMWARE = JOBS=$(JOBS) linux/firmware.sh $(FIRMWARE_BUILD) $(LINUX_BUILD)
+
+.PHONY: all check check-matrix bench check-firmware check-kvm check-linux \
+	linux lts-build sim system-sim clean
 
 all: check bench
 
@@ -205,6 +213,36 @@ check-kvm: $(KVM_BUILD)/Image $(KVM_BUILD)/machine.dtb $(KVM_SIM)
 	timeout $(TIMEOUT) $(KVM_SIM) -d $(KVM_BUILD)/machine.dtb \
 	  $(KVM_BUILD)/Image < $(KVM)/commands.txt > $(KVM_BUILD)/run.log
 	linux/check.sh $(KVM)/expected.txt < $(KVM_BUILD)/run.log
+endif
+
+$(BUILD)/firmware-sim/isakit-system:
+	$(ISAKIT) --target=$(ARCH) \
+	  --config=$$($(ISAKIT) --print-sysroot)/$(ARCH)/configs/linux-system-el3.yaml \
+	  --c-project=$(BUILD)/firmware-sim --c-runtime=system
+	$(MAKE) -C $(BUILD)/firmware-sim CC="$(SYSTEM_SIM_CC)"
+
+$(FIRMWARE_BUILD)/bl1.elf: $(LINUX_BUILD)/Image linux/firmware.sh \
+			   $(wildcard $(FIRMWARE)/*.patch $(KVM)/host.dts \
+			   .git/modules/external/arm-trusted-firmware/HEAD)
+	$(BUILD_FIRMWARE)
+
+$(FIRMWARE_BUILD)/fip.bin $(FIRMWARE_BUILD)/machine.dtb: $(FIRMWARE_BUILD)/bl1.elf
+	@test -f $@ || $(BUILD_FIRMWARE)
+
+# The firmware is in the flash memory, and the device tree and Linux are where
+# it expects them in the RAM.
+ifeq ($(wildcard $(FIRMWARE)),)
+check-firmware:
+	$(error The firmware runs only with ARCH=aarch64)
+else
+check-firmware: $(FIRMWARE_BUILD)/bl1.elf $(FIRMWARE_BUILD)/fip.bin \
+		$(FIRMWARE_BUILD)/machine.dtb $(FIRMWARE_SIM)
+	timeout $(TIMEOUT) $(FIRMWARE_SIM) \
+	  -l 0x40000:$(FIRMWARE_BUILD)/fip.bin \
+	  -l 0x40000000:$(FIRMWARE_BUILD)/machine.dtb \
+	  -l 0x40200000:$(LINUX_BUILD)/Image $(FIRMWARE_BUILD)/bl1.elf \
+	  < $(LINUX)/commands.txt > $(FIRMWARE_BUILD)/run.log
+	linux/check.sh $(FIRMWARE)/expected.txt < $(FIRMWARE_BUILD)/run.log
 endif
 
 clean:

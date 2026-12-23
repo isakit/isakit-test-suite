@@ -1,0 +1,67 @@
+Fits the QEMU platform to the machine of ISAKit, whose processor has no
+performance monitor and which has no fw_cfg device.
+
+diff --git a/include/arch/aarch64/el3_common_macros.S b/include/arch/aarch64/el3_common_macros.S
+index 1113b9d..76690e6 100644
+--- a/include/arch/aarch64/el3_common_macros.S
++++ b/include/arch/aarch64/el3_common_macros.S
+@@ -561,10 +561,6 @@ feat_sctlr2_not_supported\@:
+ 		bic	x15, x15, #SCR_TRNDR_BIT
+ 		msr	scr_el3, x15
+ 
+-		mrs 	x15, pmcr_el0
+-		orr	x15, x15, #PMCR_EL0_DP_BIT
+-		msr	pmcr_el0, x15
+-
+ 		mrs	x15, cptr_el3
+ 		orr	x15, x15, #CPTR_EZ_BIT
+ 		orr	x15, x15, #TFP_BIT
+diff --git a/lib/el3_runtime/aarch64/context.S b/lib/el3_runtime/aarch64/context.S
+index bfd21d4..ed32134 100644
+--- a/lib/el3_runtime/aarch64/context.S
++++ b/lib/el3_runtime/aarch64/context.S
+@@ -335,9 +335,6 @@ endfunc sve_context_restore
+ no_amu_save_\@:
+ #endif
+ 
+-	/* PMUv3 is presumed to be always present */
+-	mrs	x9, pmcr_el0
+-	str	x9, [sp, #CTX_EL3STATE_OFFSET + CTX_PMCR_EL0]
+ #if CTX_INCLUDE_PAUTH_REGS
+ #if CTX_INCLUDE_PAUTH_REGS == 2
+ 	/* Skip if not present in hardware */
+@@ -513,9 +510,6 @@ no_pauth:
+ 	/* no isb, rely on the eret that follows soon */
+ no_amu_restore:
+ #endif
+-	/* PMUv3 is presumed to be always present */
+-	ldr	x0, [sp, #CTX_EL3STATE_OFFSET + CTX_PMCR_EL0]
+-	msr	pmcr_el0, x0
+ 	pop_runtime_regs
+ 	ldr	x28, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_SP_EL0]
+ 	msr	sp_el0, x28
+diff --git a/lib/extensions/pmuv3/aarch64/pmuv3.c b/lib/extensions/pmuv3/aarch64/pmuv3.c
+index c988a51..8f55b58 100644
+--- a/lib/extensions/pmuv3/aarch64/pmuv3.c
++++ b/lib/extensions/pmuv3/aarch64/pmuv3.c
+@@ -118,8 +118,6 @@ void pmuv3_init_el3(void)
+ 	 * PMCR_EL0.E: Set to zero to disable cycle and event counters.
+ 	 * ---------------------------------------------------------------------
+ 	 */
+-	write_pmcr_el0((read_pmcr_el0() | PMCR_EL0_DP_BIT | PMCR_EL0_C_BIT |
+-			PMCR_EL0_P_BIT) & ~(PMCR_EL0_X_BIT | PMCR_EL0_E_BIT));
+ }
+ 
+ static u_register_t mtpmu_disable_el2(u_register_t mdcr_el2)
+diff --git a/plat/qemu/qemu/include/platform_def.h b/plat/qemu/qemu/include/platform_def.h
+index fc9a629..1510dc9 100644
+--- a/plat/qemu/qemu/include/platform_def.h
++++ b/plat/qemu/qemu/include/platform_def.h
+@@ -225,7 +225,6 @@
+ #define PLAT_QEMU_FIP_BASE		0x00040000
+ #define PLAT_QEMU_FIP_MAX_SIZE		(QEMU_FLASH0_SIZE - PLAT_QEMU_FIP_BASE)
+ 
+-#define PLAT_QEMU_FW_CFG_BASE		0x09020000
+ 
+ #define DEVICE0_BASE			0x08000000
+ #define DEVICE0_SIZE			0x01000000

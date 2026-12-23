@@ -10,3 +10,7 @@
 	path = external/opensbi
 	url = https://github.com/riscv-software-src/opensbi
 	shallow = true
+[submodule "external/arm-trusted-firmware"]
+	path = external/arm-trusted-firmware
+	url = https://github.com/ARM-software/arm-trusted-firmware
+	shallow = true
