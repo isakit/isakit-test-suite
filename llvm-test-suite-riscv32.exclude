@@ -1,0 +1,5 @@
+# Tests that make check skips for ARCH=riscv32, in addition to those of
+# llvm-test-suite.exclude.
+
+# A test that runs for about 50 seconds on the simulator.
+SingleSource/Regression/C/Regression-C-uint64_to_float\.test
